@@ -8,8 +8,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     runPaymentGate, decodePaymentHeader, encodePaymentResponse, PAYMENT_RESPONSE_HEADER,
-    MERCHANT_ACTION_REASONS,
+    MERCHANT_ACTION_REASONS as MERCHANT_ACTION_REASONS_FROM_PAYMENT_GATE,
 } from '../src/paymentGate.js';
+import { MERCHANT_ACTION_REASONS } from '../src/index.js';
 import { buildPaymentRequirements } from '../src/paymentRequirements.js';
 
 const USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
@@ -247,6 +248,11 @@ test('MERCHANT_ACTION_REASONS is exported and frozen', () => {
         'price_unavailable',
     ]);
     assert.ok(Object.isFrozen(MERCHANT_ACTION_REASONS));
+    assert.equal(
+        MERCHANT_ACTION_REASONS,
+        MERCHANT_ACTION_REASONS_FROM_PAYMENT_GATE,
+        'the package root re-exports the same frozen array, not a copy'
+    );
 });
 
 test('insufficient_crypto_balance on verify → merchantAction + detail with available/held/minimum', async () => {

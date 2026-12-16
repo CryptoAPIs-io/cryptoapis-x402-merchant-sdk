@@ -199,6 +199,49 @@ test('supported surfaces the spec-required extensions array', async () => {
     assert.ok(res.signers['eip155:*']);
 });
 
+test('supported throws with status, reason and detail from a 503 JSON body', async () => {
+    const fetchImpl = mockFetch({
+        error: 'unavailable',
+        message: 'try later'
+    }, 503);
+    const c = createFacilitatorClient({
+        apiKey: 'K',
+        baseUrl: 'https://fac/x402/merchant',
+        fetchImpl
+    });
+    await assert.rejects(
+        () => c.supported(),
+        (err) => {
+            assert.equal(err.status, 503);
+            assert.equal(err.reason, 'unavailable');
+            assert.equal(err.detail, 'try later');
+            return true;
+        }
+    );
+});
+
+test('supported throws with status only on a non-JSON body', async () => {
+    const fetchImpl = async () => ({
+        ok: false,
+        status: 502,
+        text: async () => 'Bad Gateway',
+    });
+    const c = createFacilitatorClient({
+        apiKey: 'K',
+        baseUrl: 'https://fac/x402/merchant',
+        fetchImpl
+    });
+    await assert.rejects(
+        () => c.supported(),
+        (err) => {
+            assert.equal(err.status, 502);
+            assert.equal('reason' in err, false);
+            assert.equal('detail' in err, false);
+            return true;
+        }
+    );
+});
+
 test('discovery GETs the Bazaar catalogue with no api key', async () => {
     const fetchImpl = mockFetch({
         x402Version: 2,
@@ -250,4 +293,47 @@ test('discovery throws on a non-2xx', async () => {
         fetchImpl
     });
     await assert.rejects(() => c.discovery(), /discovery\/resources failed: 503/);
+});
+
+test('discovery throws with status, reason and detail from a 503 JSON body', async () => {
+    const fetchImpl = mockFetch({
+        error: 'unavailable',
+        message: 'try later'
+    }, 503);
+    const c = createFacilitatorClient({
+        apiKey: 'K',
+        baseUrl: 'https://fac/x402/merchant',
+        fetchImpl
+    });
+    await assert.rejects(
+        () => c.discovery(),
+        (err) => {
+            assert.equal(err.status, 503);
+            assert.equal(err.reason, 'unavailable');
+            assert.equal(err.detail, 'try later');
+            return true;
+        }
+    );
+});
+
+test('discovery throws with status only on a non-JSON body', async () => {
+    const fetchImpl = async () => ({
+        ok: false,
+        status: 502,
+        text: async () => 'Bad Gateway',
+    });
+    const c = createFacilitatorClient({
+        apiKey: 'K',
+        baseUrl: 'https://fac/x402/merchant',
+        fetchImpl
+    });
+    await assert.rejects(
+        () => c.discovery(),
+        (err) => {
+            assert.equal(err.status, 502);
+            assert.equal('reason' in err, false);
+            assert.equal('detail' in err, false);
+            return true;
+        }
+    );
 });
