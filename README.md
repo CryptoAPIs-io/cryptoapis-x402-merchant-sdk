@@ -26,7 +26,7 @@ import { paymentMiddleware } from '@cryptoapis-io/x402-merchant-sdk/express';
 
 const app = express();
 const pay = paymentMiddleware({
-  apiKey: process.env.CRYPTOAPIS_API_KEY,   // CryptoAPIs key with the X402_FACILITATOR feature
+  apiKey: process.env.CRYPTOAPIS_API_KEY,   // CryptoAPIs key with the x402 product enabled
   payTo:  '0xYourReceivingAddress',
 });
 
@@ -277,6 +277,45 @@ Branch on the standard code; log the detail.
 
 ---
 
+## Fees and refusals
+
+x402 is paid **per settlement**, straight from your CryptoAPIs Crypto Balance — there is no plan to
+subscribe to. Testnets are free, up to a daily limit of settlements (counted from UTC midnight).
+
+Six reasons cover a refusal the facilitator may give on `/verify` or `/settle`. For the five a
+merchant can act on, the gate's result carries `merchantAction: true` and a `detail` object with a
+`message` plus whichever amount fields the facilitator sent — `available_usd`, `held_usd`,
+`minimum_fee_usd` (on `/verify`) or `fee_usd` (on `/settle`), `limit`. None of this — not the
+message, not an amount — ever reaches the buyer's 402 body; it is merchant-only.
+
+| Reason | Who acts | Fields | What to do |
+|---|---|---|---|
+| `insufficient_crypto_balance` | merchant | `available_usd`, `held_usd`, `minimum_fee_usd` or `fee_usd` | top up your Crypto Balance |
+| `crypto_balance_unavailable` | merchant | — | the balance service could not be reached; try again later |
+| `testnet_daily_limit_reached` | merchant | `limit` | wait for the next UTC day, or settle on mainnet |
+| `settlement_in_progress` | merchant | — | the same payment is already being settled; retry shortly |
+| `price_unavailable` | merchant | — | no recent USD price for the network's coin; try again shortly |
+| `sanctioned_address` | — | — | the buyer or `payTo` address is sanctioned; the payment is refused |
+
+Pass `onRefusal` to see every refusal as it happens — to any adapter, or to `runPaymentGate` directly:
+
+```js
+const pay = paymentMiddleware({
+  apiKey: process.env.CRYPTOAPIS_API_KEY,
+  payTo:  '0xYourReceivingAddress',
+  onRefusal(result) {
+    if (result.merchantAction) {
+      console.error(`x402 refusal: ${result.reason}`, result.detail);
+    }
+  },
+});
+```
+
+A throw or a rejected promise from `onRefusal` is caught — it can never change the response sent back
+to the buyer.
+
+---
+
 ## Discovery — before you integrate
 
 Both endpoints are **public**: no API key, so you can check we serve your chain before signing up.
@@ -306,7 +345,7 @@ pool serves every chain in its namespace. A namespace listed with an empty array
 
 | Option | Required | Description |
 |---|---|---|
-| `apiKey` | ✓ | CryptoAPIs API key with the `X402_FACILITATOR` feature |
+| `apiKey` | ✓ | CryptoAPIs API key with the x402 product enabled |
 | `payTo` | | default receiving address (override per route: `pay({ …, payTo })`) |
 | `baseUrl` | | facilitator base URL (default `https://ai.cryptoapis.io/x402/merchant`) |
 | `settle` | | `true` (default) verifies **and** settles; `false` verifies only (advisory) |

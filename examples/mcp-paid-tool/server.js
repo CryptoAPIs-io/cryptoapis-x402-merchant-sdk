@@ -45,7 +45,7 @@ const payTo = process.env.X402_PAY_TO;
 if (!apiKey || !payTo) {
     // Fail at boot, not on the first paid call — a server that starts and then cannot
     // settle looks like a payment bug to every agent that tries it.
-    console.error('Set CRYPTOAPIS_API_KEY (with the X402_FACILITATOR feature) and X402_PAY_TO.');
+    console.error('Set CRYPTOAPIS_API_KEY (with the x402 product enabled) and X402_PAY_TO.');
     process.exit(1);
 }
 

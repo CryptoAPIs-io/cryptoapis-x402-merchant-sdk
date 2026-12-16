@@ -107,6 +107,60 @@ test('non-2xx throws (transport/auth error, not a protocol result)', async () =>
     }), /403/);
 });
 
+test('a 403 JSON body gives an error with status, reason and detail', async () => {
+    const fetchImpl = mockFetch({
+        error: 'no_x402_access',
+        message: 'the API key does not have the x402 product enabled'
+    }, 403);
+    const c = createFacilitatorClient({
+        apiKey: 'K',
+        fetchImpl
+    });
+    await assert.rejects(
+        () => c.verify({
+            paymentRequirements: {},
+            paymentPayload: {}
+        }),
+        (err) => {
+            assert.equal(err.status, 403);
+            assert.equal(err.reason, 'no_x402_access');
+            assert.equal(err.detail, 'the API key does not have the x402 product enabled');
+            return true;
+        }
+    );
+});
+
+test('a non-JSON body gives status only (no reason, no detail)', async () => {
+    const calls = [];
+    const fetchImpl = async (url, opts) => {
+        calls.push({
+            url,
+            opts
+        });
+        return {
+            ok: false,
+            status: 502,
+            text: async () => 'Bad Gateway',
+        };
+    };
+    const c = createFacilitatorClient({
+        apiKey: 'K',
+        fetchImpl
+    });
+    await assert.rejects(
+        () => c.verify({
+            paymentRequirements: {},
+            paymentPayload: {}
+        }),
+        (err) => {
+            assert.equal(err.status, 502);
+            assert.equal('reason' in err, false);
+            assert.equal('detail' in err, false);
+            return true;
+        }
+    );
+});
+
 test('supported GETs /supported', async () => {
     const fetchImpl = mockFetch({
         kinds: [],

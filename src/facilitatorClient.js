@@ -3,9 +3,10 @@
  *
  * The merchant calls `/verify` (does this payment authorize exactly the required
  * payment?) then `/settle` (submit it on-chain). Both take `{ paymentRequirements,
- * paymentPayload }` and require the merchant's CryptoAPIs `x-api-key` (with the
- * X402_FACILITATOR feature). Protocol failures are HTTP 200 with `isValid/success:
- * false` bodies — a non-2xx is a transport/auth error, surfaced as a thrown Error.
+ * paymentPayload }` and require the merchant's CryptoAPIs `x-api-key` (the x402
+ * product must be enabled on it). Protocol failures are HTTP 200 with `isValid/success:
+ * false` bodies — a non-2xx is a transport/auth error, surfaced as a thrown Error
+ * carrying `status` and, when the body is JSON, `reason`/`detail`.
  */
 
 /** The production facilitator base URL (merchant-facing). @type {string} */
@@ -15,7 +16,7 @@ const DEFAULT_BASE_URL = 'https://ai.cryptoapis.io/x402/merchant';
  * Create a facilitator client bound to a merchant API key.
  *
  * @param {Object} params inputs
- * @param {string} params.apiKey the merchant's CryptoAPIs API key (X402_FACILITATOR feature)
+ * @param {string} params.apiKey the merchant's CryptoAPIs API key (the x402 product enabled)
  * @param {string} [params.baseUrl] override the facilitator base URL (e.g. QA/local)
  * @param {Function} [params.fetchImpl] fetch implementation (injectable for tests)
  * @return {{verify: Function, settle: Function, supported: Function, discovery: Function}} the client
@@ -26,6 +27,35 @@ function createFacilitatorClient({ apiKey, baseUrl = DEFAULT_BASE_URL, fetchImpl
     }
     const doFetch = fetchImpl ?? globalThis.fetch;
     const root = baseUrl.replace(/\/$/, '');
+
+    /**
+     * Build the Error for a non-2xx facilitator response: `status` always, plus — when the
+     * body parses as JSON — `reason` (its `error`/`reason` field) and `detail` (its
+     * `message`/`detail` field), so a merchant can tell a key problem (401/403) from the rest.
+     *
+     * @param {string} path the path that failed (e.g. `/verify`)
+     * @param {Response} res the failed fetch Response
+     * @return {Promise<Error>} the error to throw
+     */
+    async function facilitatorError(path, res) {
+        const text = await res.text().catch(() => '');
+        const err = new Error(`facilitator ${path} failed: ${res.status} ${text}`.trim());
+        err.status = res.status;
+        try {
+            const parsed = JSON.parse(text);
+            const reason = parsed?.error ?? parsed?.reason;
+            const detail = parsed?.message ?? parsed?.detail;
+            if (reason !== undefined) {
+                err.reason = reason;
+            }
+            if (detail !== undefined) {
+                err.detail = detail;
+            }
+        } catch {
+            // Non-JSON body: status alone still tells transport failure from a protocol one.
+        }
+        return err;
+    }
 
     /**
      * POST a JSON body to a facilitator path with auth, returning the parsed body.
@@ -45,8 +75,7 @@ function createFacilitatorClient({ apiKey, baseUrl = DEFAULT_BASE_URL, fetchImpl
             body: JSON.stringify(body),
         });
         if (!res.ok) {
-            const text = await res.text().catch(() => '');
-            throw new Error(`facilitator ${path} failed: ${res.status} ${text}`.trim());
+            throw await facilitatorError(path, res);
         }
         return res.json();
     }
@@ -94,7 +123,7 @@ function createFacilitatorClient({ apiKey, baseUrl = DEFAULT_BASE_URL, fetchImpl
         async supported() {
             const res = await doFetch(`${root}/supported`, { method: 'GET' });
             if (!res.ok) {
-                throw new Error(`facilitator /supported failed: ${res.status}`);
+                throw await facilitatorError('/supported', res);
             }
             return res.json();
         },
@@ -127,7 +156,7 @@ function createFacilitatorClient({ apiKey, baseUrl = DEFAULT_BASE_URL, fetchImpl
             const qs = params.toString();
             const res = await doFetch(`${root}/discovery/resources${qs ? `?${qs}` : ''}`, { method: 'GET' });
             if (!res.ok) {
-                throw new Error(`facilitator /discovery/resources failed: ${res.status}`);
+                throw await facilitatorError('/discovery/resources', res);
             }
             return res.json();
         },
