@@ -15,7 +15,7 @@ npm install
 CRYPTOAPIS_API_KEY=… X402_PAY_TO=0xYourReceivingAddress npm start
 ```
 
-- `CRYPTOAPIS_API_KEY` — a CryptoAPIs key with the **`X402_FACILITATOR`** feature enabled.
+- `CRYPTOAPIS_API_KEY` — a CryptoAPIs key with the **x402 product** enabled.
 - `X402_PAY_TO` — where the money lands. On Base that is an ordinary EVM address.
 
 The server speaks **stdio**, so point any MCP client at `node server.js`. In Claude Code:

@@ -156,6 +156,53 @@ test('a failed SETTLE withholds the tool output entirely', async () => {
     assert.equal(JSON.stringify(res).includes('secret'), false);
 });
 
+test('onRefusal is called once with the refusal result, never for a paid result', async () => {
+    const seen = [];
+    const paidTool = paymentTool({
+        payTo: '0xM',
+        facilitator: fac(),
+        onRefusal: (r) => seen.push(r),
+    })('analysis', PRICE, async () => ({ content: []}));
+    await paidTool({}, { _meta: { [PAYMENT_META_KEY]: validPayload() } });
+    assert.equal(seen.length, 0);
+
+    const refusedTool = paymentTool({
+        payTo: '0xM',
+        facilitator: {
+            verify: async () => ({
+                isValid: false,
+                invalidReason: 'insufficient_crypto_balance',
+                invalidDetailMessage: 'top up',
+                ...Object.fromEntries([['available_usd', '0.10']]),
+            }),
+            settle: async () => { throw new Error('settle must NOT be called when verify fails'); },
+        },
+        onRefusal: (r) => seen.push(r),
+    })('analysis', PRICE, async () => ({ content: []}));
+    const res = await refusedTool({}, { _meta: { [PAYMENT_META_KEY]: validPayload() } });
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].reason, 'insufficient_crypto_balance');
+    assert.equal(seen[0].merchantAction, true);
+    assert.equal(res.isError, true);
+});
+
+test('a rejecting onRefusal leaves the payment-required result unchanged', async () => {
+    const tool = paymentTool({
+        payTo: '0xM',
+        facilitator: {
+            verify: async () => ({
+                isValid: false,
+                invalidReason: 'insufficient_crypto_balance',
+            }),
+            settle: async () => { throw new Error('settle must NOT be called when verify fails'); },
+        },
+        onRefusal: async () => { throw new Error('boom'); },
+    })('analysis', PRICE, async () => ({ content: []}));
+    const res = await tool({}, { _meta: { [PAYMENT_META_KEY]: validPayload() } });
+    assert.equal(res.isError, true);
+    assert.equal(res.structuredContent.error, 'insufficient_crypto_balance');
+});
+
 test('reads the payment from params._meta as well as from extra', async () => {
     // MCP server frameworks differ in what they hand a tool handler.
     const p = validPayload();

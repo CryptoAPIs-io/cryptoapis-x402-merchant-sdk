@@ -52,7 +52,7 @@ facilitator.
 
 ## Facilitator contract (what this calls)
 `ai.cryptoapis.io/x402/merchant/{verify,settle,supported,discovery/resources}`. `x-api-key` (the
-merchant's CryptoAPIs key with the `X402_FACILITATOR` feature) is required on **`/verify` + `/settle`
+merchant's CryptoAPIs key with the x402 product enabled) is required on **`/verify` + `/settle`
 only**; `/supported` and `/discovery/resources` are public. `/verify` → `{isValid, payer,
 invalidReason?}`; `/settle` → `{success, payer, transaction, network, errorReason?, amount?}`;
 `/supported` → `{kinds, extensions, signers}` (signers keyed by CAIP-2 namespace pattern);
@@ -62,6 +62,15 @@ invalidReason?}`; `/settle` → `{success, payer, transaction, network, errorRea
 facilitator translates at its boundary. Refusals the spec does not model (AML, travel rule, asset
 gating) map to a standard code and carry the precise cause in `invalidDetail`/`errorDetail`. Branch on
 the standard code; log the detail.
+
+**x402 is paid per settlement from the merchant's Crypto Balance** (no plan; testnets are free up to a
+daily limit). A refusal for `insufficient_crypto_balance`, `crypto_balance_unavailable`,
+`testnet_daily_limit_reached`, `settlement_in_progress` or `price_unavailable` is the merchant's to act
+on — `paymentGate.js` adds `merchantAction: true` and a `detail` object (the facilitator's
+`invalidDetailMessage`/`errorMessage` plus whichever of `available_usd`/`held_usd`/`minimum_fee_usd`/
+`fee_usd`/`limit` it sent) to the gate result, and calls the optional `onRefusal(result)` hook once per
+refusal. `sanctioned_address` gets `merchantAction: false` — it concerns the payment, not the merchant.
+None of `detail` reaches the buyer's 402 body.
 
 ## Commands
 ```bash

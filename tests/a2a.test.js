@@ -159,6 +159,24 @@ test('a settle failure also fails the task', async () => {
     assert.equal(out.status.message.metadata[META.ERROR], 'invalid_transaction_state');
 });
 
+test('onRefusal is called once with reason and merchantAction on a refusal', async () => {
+    const seen = [];
+    const pay = paymentSkill({
+        facilitator: stubFacilitator({
+            isValid: false,
+            invalidReason: 'insufficient_crypto_balance'
+        }),
+        onRefusal: (r) => seen.push(r),
+    });
+    const skill = pay(RESOURCE, PRICE, async () => ({ artifacts: []}));
+
+    await skill({ message: { metadata: { [META.PAYLOAD]: a2aPayment() } } });
+
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].reason, 'insufficient_crypto_balance');
+    assert.equal(seen[0].merchantAction, true);
+});
+
 test('normalizePayload lifts scheme/network out of the A2A `accepted` wrapper', () => {
     const lifted = normalizePayload(a2aPayment());
     assert.equal(lifted.scheme, 'exact', 'the gate pairs by network, so it must see it at the top');

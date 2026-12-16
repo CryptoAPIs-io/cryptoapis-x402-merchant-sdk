@@ -24,14 +24,18 @@ import {
  * Build a Next route-wrapper factory bound to a merchant + facilitator.
  *
  * @param {Object} params inputs
- * @param {string} params.apiKey the merchant's CryptoAPIs API key (X402_FACILITATOR feature)
+ * @param {string} params.apiKey the merchant's CryptoAPIs API key (the x402 product enabled)
  * @param {string} [params.payTo] default receiving address (overridable per-route)
  * @param {string} [params.baseUrl] facilitator base URL override
  * @param {boolean} [params.settle] settle on-chain (default true)
  * @param {Object} [params.facilitator] a pre-built facilitatorClient (injectable for tests)
+ * @param {Function} [params.onRefusal] called once with the result when the facilitator
+ *   refuses a presented payment; a throw/rejection from it does not change the response
  * @return {Function} `pay(priceSpec | priceSpec[], handler)` → a Next route handler
  */
-function withX402({ apiKey, payTo: defaultPayTo, baseUrl, settle = true, facilitator } = {}) {
+function withX402({
+    apiKey, payTo: defaultPayTo, baseUrl, settle = true, facilitator, onRefusal,
+} = {}) {
     const client = facilitator ?? createFacilitatorClient({
         apiKey: apiKey,
         baseUrl: baseUrl
@@ -68,6 +72,7 @@ function withX402({ apiKey, payTo: defaultPayTo, baseUrl, settle = true, facilit
                 resource: resource ?? { url: req.url },
                 facilitator: client,
                 settle: settle,
+                onRefusal: onRefusal,
             });
             if (result.outcome !== 'paid') {
                 // The 402 carries `PAYMENT-REQUIRED` beside the body.

@@ -43,6 +43,14 @@ const okFacilitator = {
     }),
 };
 
+const refusingFacilitator = {
+    verify: async () => ({
+        isValid: false,
+        invalidReason: 'insufficient_crypto_balance',
+    }),
+    settle: async () => { throw new Error('settle must NOT be called when verify fails'); },
+};
+
 /* ---------------------------------- Hono ---------------------------------- */
 
 /** A minimal Hono context double. */
@@ -97,6 +105,22 @@ test('hono: paid → next(), c.set(x402), X-PAYMENT-RESPONSE header', async () =
     assert.equal(nexted, true);
     assert.equal(c.get('x402').payer, '0xBuyer');
     assert.ok(c._headers['x-payment-response']);
+});
+
+test('hono: onRefusal is called once with reason and merchantAction on a refusal', async () => {
+    const seen = [];
+    const pay = honoPay({
+        apiKey: 'K',
+        payTo: '0xM',
+        facilitator: refusingFacilitator,
+        onRefusal: (r) => seen.push(r),
+    });
+    const mw = pay(price);
+    const c = honoCtx(payHeader());
+    await mw(c, async () => {});
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].reason, 'insufficient_crypto_balance');
+    assert.equal(seen[0].merchantAction, true);
 });
 
 /* ---------------------------------- Next ---------------------------------- */
@@ -157,4 +181,19 @@ test('next: invalid payment → 402 Response', async () => {
     const res = await route(nextReq(payHeader()));
     assert.equal(res.status, 402);
     assert.equal((await res.json()).error, 'expired');
+});
+
+test('next: onRefusal is called once with reason and merchantAction on a refusal', async () => {
+    const seen = [];
+    const pay = withX402({
+        apiKey: 'K',
+        payTo: '0xM',
+        facilitator: refusingFacilitator,
+        onRefusal: (r) => seen.push(r),
+    });
+    const route = pay(price, async () => Response.json({ ok: true }));
+    await route(nextReq(payHeader()));
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].reason, 'insufficient_crypto_balance');
+    assert.equal(seen[0].merchantAction, true);
 });

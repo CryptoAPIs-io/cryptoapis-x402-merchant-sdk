@@ -20,14 +20,18 @@ import {
  * Build a Hono payment-middleware factory bound to a merchant + facilitator.
  *
  * @param {Object} params inputs
- * @param {string} params.apiKey the merchant's CryptoAPIs API key (X402_FACILITATOR feature)
+ * @param {string} params.apiKey the merchant's CryptoAPIs API key (the x402 product enabled)
  * @param {string} [params.payTo] default receiving address (overridable per-route)
  * @param {string} [params.baseUrl] facilitator base URL override
  * @param {boolean} [params.settle] settle on-chain (default true)
  * @param {Object} [params.facilitator] a pre-built facilitatorClient (injectable for tests)
+ * @param {Function} [params.onRefusal] called once with the result when the facilitator
+ *   refuses a presented payment; a throw/rejection from it does not change the response
  * @return {Function} `pay(priceSpec | priceSpec[])` → a Hono middleware
  */
-function paymentMiddleware({ apiKey, payTo: defaultPayTo, baseUrl, settle = true, facilitator } = {}) {
+function paymentMiddleware({
+    apiKey, payTo: defaultPayTo, baseUrl, settle = true, facilitator, onRefusal,
+} = {}) {
     const client = facilitator ?? createFacilitatorClient({
         apiKey: apiKey,
         baseUrl: baseUrl
@@ -63,6 +67,7 @@ function paymentMiddleware({ apiKey, payTo: defaultPayTo, baseUrl, settle = true
                 resource: resource ?? { url: c.req.url },
                 facilitator: client,
                 settle: settle,
+                onRefusal: onRefusal,
             });
             // Headers ride on EVERY outcome: a 402 carries `PAYMENT-REQUIRED`, a paid
             // request carries the settlement receipt.
