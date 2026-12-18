@@ -182,15 +182,19 @@ function paymentCompletedStatus(settlement, text = 'Payment successful.') {
  * Wrap an A2A skill handler so it is paid for with x402.
  *
  * @param {Object} params inputs
- * @param {string} [params.apiKey] CryptoAPIs API key with the X402_FACILITATOR feature
+ * @param {string} [params.apiKey] CryptoAPIs API key with the x402 product enabled
  *   (required unless a ready-made `facilitator` is injected)
  * @param {string} [params.payTo] default receiving address (override per skill via the price)
  * @param {string} [params.baseUrl] facilitator base URL override (QA/local)
  * @param {boolean} [params.settle] settle on-chain when true (default); false = verify-only
  * @param {Object} [params.facilitator] a pre-built facilitator client (tests/custom transport)
+ * @param {Function} [params.onRefusal] called once with the result when the facilitator
+ *   refuses a presented payment; a throw/rejection from it does not change the response
  * @return {Function} `paySkill(resource, price, handler)` → a wrapped A2A skill handler
  */
-function paymentSkill({ apiKey, payTo: defaultPayTo, baseUrl, settle = true, facilitator } = {}) {
+function paymentSkill({
+    apiKey, payTo: defaultPayTo, baseUrl, settle = true, facilitator, onRefusal,
+} = {}) {
     const client = facilitator ?? createFacilitatorClient({
         apiKey: apiKey,
         baseUrl: baseUrl
@@ -232,6 +236,7 @@ function paymentSkill({ apiKey, payTo: defaultPayTo, baseUrl, settle = true, fac
                 resource: resourceInfo,
                 facilitator: client,
                 settle: settle,
+                onRefusal: onRefusal,
             });
 
             if (result.outcome === 'payment-required') {

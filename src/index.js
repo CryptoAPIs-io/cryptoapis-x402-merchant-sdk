@@ -24,4 +24,5 @@ export {
     encodePaymentResponse,
     PAYMENT_HEADER,
     PAYMENT_RESPONSE_HEADER,
+    MERCHANT_ACTION_REASONS,
 } from './paymentGate.js';

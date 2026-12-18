@@ -33,6 +33,74 @@ const PAYMENT_REQUIRED_HEADER = 'payment-required';
 const PAYMENT_RESPONSE_V2_HEADER = 'payment-response';
 
 /**
+ * Reason codes a merchant can act on directly — a low Crypto Balance, the balance
+ * service being unreachable, the testnet daily free-settlement cap, a settlement
+ * already in flight for the same payment, or a stale USD price. `sanctioned_address`
+ * is deliberately excluded: it concerns the payment itself, not something the
+ * merchant can fix.
+ *
+ * @type {Array<string>}
+ */
+const MERCHANT_ACTION_REASONS = Object.freeze([
+    'insufficient_crypto_balance',
+    'crypto_balance_unavailable',
+    'testnet_daily_limit_reached',
+    'settlement_in_progress',
+    'price_unavailable',
+]);
+
+/** Extra numeric/amount fields a refusal may carry, copied as given. @type {Array<string>} */
+const DETAIL_FIELDS = Object.freeze([
+    'available_usd', 'held_usd', 'minimum_fee_usd', 'fee_usd', 'limit',
+]);
+
+/**
+ * Build the `detail`/`merchantAction` extras for a refused verify or settle result, from the
+ * facilitator's raw reply. `detail` carries only the fields the reply actually sent — it is
+ * omitted entirely when the reply named no message and no amount.
+ *
+ * @param {string} reason the standard reason code (`invalidReason`/`errorReason`)
+ * @param {(string|undefined)} message the facilitator's `invalidDetailMessage`/`errorMessage`
+ * @param {Object} source the raw verify/settle reply the amounts are read from
+ * @return {{merchantAction: boolean, detail?: Object}} the extras to merge into the result
+ */
+function refusalExtras(reason, message, source) {
+    const detail = {};
+    if (message) {
+        detail.message = message;
+    }
+    for (const field of DETAIL_FIELDS) {
+        if (source?.[field] !== undefined) {
+            detail[field] = source[field];
+        }
+    }
+    return {
+        merchantAction: MERCHANT_ACTION_REASONS.includes(reason),
+        ...(Object.keys(detail).length > 0 ? { detail } : {}),
+    };
+}
+
+/**
+ * Call the merchant's `onRefusal` hook for a refused payment, if given. Its failure must never
+ * change the response sent to the buyer, so a throw or a rejected promise is caught and dropped.
+ *
+ * @param {(Function|undefined)} onRefusal the merchant's hook
+ * @param {Object} result the refusal result passed to it
+ * @return {Promise<void>} resolves once the hook has run (or been skipped/caught)
+ */
+async function notifyRefusal(onRefusal, result) {
+    if (typeof onRefusal !== 'function') {
+        return;
+    }
+    try {
+        await onRefusal(result);
+    } catch {
+        // The hook's own failure is the merchant's integration bug, not this request's —
+        // it must not turn an otherwise-handled refusal into an unhandled error.
+    }
+}
+
+/**
  * Decode the base64 `X-PAYMENT` header into a PaymentPayload object.
  *
  * @param {(string|undefined)} headerValue the raw header value
@@ -134,10 +202,13 @@ function paymentRequired({ accepts, resource, error }) {
  *   protected resource — x402 v2 §5.1.2 makes it mandatory on every PaymentRequired body
  * @param {Object} params.facilitator a facilitatorClient (verify/settle)
  * @param {boolean} [params.settle] settle on-chain when true (default true); false = verify-only (advisory)
- * @return {Promise<{outcome: 'payment-required'|'paid'|'invalid', status: number, body?: Object, headers?: Object, payer?: string, settlement?: Object, reason?: string, requirements?: Object}>} the gate decision
+ * @param {Function} [params.onRefusal] called once with the result when the facilitator refuses
+ *   a presented payment (verify or settle); never called for `payment-required` or a paid
+ *   result. A throw or rejection from it is caught and does not change the response.
+ * @return {Promise<{outcome: 'payment-required'|'paid'|'invalid', status: number, body?: Object, headers?: Object, payer?: string, settlement?: Object, reason?: string, requirements?: Object, detail?: Object, merchantAction?: boolean}>} the gate decision
  */
 async function runPaymentGate({
-    paymentHeader, signatureHeader, payment, accepts, resource, facilitator, settle = true,
+    paymentHeader, signatureHeader, payment, accepts, resource, facilitator, settle = true, onRefusal,
 }) {
     // HTTP hands us a base64 header; MCP already has the PaymentPayload as a plain object
     // (it rides in `_meta`, and the transport carries structured JSON natively). Accept
@@ -186,15 +257,19 @@ async function runPaymentGate({
         paymentPayload: payload,
     });
     if (!verifyResult?.isValid) {
-        return {
+        const reason = verifyResult?.invalidReason ?? 'invalid_payment';
+        const result = {
             outcome: 'invalid',
-            reason: verifyResult?.invalidReason ?? 'invalid_payment',
+            reason: reason,
             ...paymentRequired({
                 accepts: accepts,
                 resource: resource,
                 error: verifyResult?.invalidReason ?? 'invalid payment'
             }),
+            ...refusalExtras(reason, verifyResult?.invalidDetailMessage, verifyResult),
         };
+        await notifyRefusal(onRefusal, result);
+        return result;
     }
 
     if (!settle) {
@@ -211,17 +286,21 @@ async function runPaymentGate({
         paymentPayload: payload,
     });
     if (!settleResult?.success) {
-        return {
+        // Spec code (x402 v2 §9). Only a fallback — the facilitator normally supplies
+        // `errorReason` already translated; this covers a response that omits it.
+        const reason = settleResult?.errorReason ?? 'invalid_transaction_state';
+        const result = {
             outcome: 'invalid',
-            // Spec code (x402 v2 §9). Only a fallback — the facilitator normally supplies
-            // `errorReason` already translated; this covers a response that omits it.
-            reason: settleResult?.errorReason ?? 'invalid_transaction_state',
+            reason: reason,
             ...paymentRequired({
                 accepts: accepts,
                 resource: resource,
                 error: settleResult?.errorReason ?? 'settlement failed'
             }),
+            ...refusalExtras(reason, settleResult?.errorMessage, settleResult),
         };
+        await notifyRefusal(onRefusal, result);
+        return result;
     }
 
     return {
@@ -247,4 +326,5 @@ export {
     PAYMENT_SIGNATURE_HEADER,
     PAYMENT_REQUIRED_HEADER,
     PAYMENT_RESPONSE_V2_HEADER,
+    MERCHANT_ACTION_REASONS,
 };
